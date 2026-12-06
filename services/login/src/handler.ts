@@ -29,12 +29,18 @@ const login = async (input: Partial<LoginRequest>) => {
   if (user.lockedUntil && user.lockedUntil > now) throw new HttpError(429, 'LOGIN_LOCKED', 'Demasiados intentos. Espera unos minutos y vuelve a probar.');
 
   if (!await checkPassword(user, password)) {
-    const failed = (user.failedLogins ?? 0) + 1;
-    await db.send(new UpdateCommand({
-      TableName: tables.users(), Key: userKey(user.userId),
-      UpdateExpression: failed >= maxFailedLogins ? 'SET failedLogins = :zero, lockedUntil = :until' : 'SET failedLogins = :failed',
-      ExpressionAttributeValues: failed >= maxFailedLogins ? { ':zero': 0, ':until': now + lockSeconds } : { ':failed': failed },
+    // The counter is incremented by DynamoDB itself, so simultaneous wrong guesses cannot share one slot.
+    const counted = await db.send(new UpdateCommand({
+      TableName: tables.users(), Key: userKey(user.userId), ConditionExpression: 'attribute_exists(PK)',
+      UpdateExpression: 'ADD failedLogins :one', ExpressionAttributeValues: { ':one': 1 }, ReturnValues: 'UPDATED_NEW',
     }));
+    if (Number(counted.Attributes?.failedLogins ?? 0) >= maxFailedLogins) {
+      await db.send(new UpdateCommand({
+        TableName: tables.users(), Key: userKey(user.userId),
+        UpdateExpression: 'SET failedLogins = :zero, lockedUntil = :until',
+        ExpressionAttributeValues: { ':zero': 0, ':until': now + lockSeconds },
+      }));
+    }
     throw invalidLogin();
   }
 

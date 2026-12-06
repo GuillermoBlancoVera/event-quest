@@ -34,16 +34,19 @@ describe('POST /login', () => {
 
   it('rejects a wrong password and counts the failure', async () => {
     db.on(QueryCommand).resolves({ Items: [{ ...user, passwordHash: await hashPassword('girasol'), failedLogins: 2 }] });
+    db.on(UpdateCommand).resolves({ Attributes: { failedLogins: 3 } });
     const { status, body } = await login('amapola');
     expect(status).toBe(401);
     expect(body.code).toBe('INVALID_LOGIN');
-    expect(db.commandCalls(UpdateCommand)[0].args[0].input.ExpressionAttributeValues).toEqual({ ':failed': 3 });
+    expect(db.commandCalls(UpdateCommand)[0].args[0].input.UpdateExpression).toBe('ADD failedLogins :one');
+    expect(db.commandCalls(UpdateCommand)).toHaveLength(1);
   });
 
   it('locks the account after repeated failures and refuses while locked', async () => {
     db.on(QueryCommand).resolves({ Items: [{ ...user, passwordHash: await hashPassword('girasol'), failedLogins: 9 }] });
+    db.on(UpdateCommand).resolves({ Attributes: { failedLogins: 10 } });
     await login('amapola');
-    expect(db.commandCalls(UpdateCommand)[0].args[0].input.UpdateExpression).toContain('lockedUntil');
+    expect(db.commandCalls(UpdateCommand)[1].args[0].input.UpdateExpression).toContain('lockedUntil');
     db.on(QueryCommand).resolves({ Items: [{ ...user, passwordHash: await hashPassword('girasol'), lockedUntil: Math.floor(Date.now() / 1000) + 60 }] });
     expect((await login('girasol')).status).toBe(429);
   });

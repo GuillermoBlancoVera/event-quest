@@ -9,7 +9,6 @@ const formats: Record<string, { kind: MediaKind; extensions: string[] }> = {
   'image/heic': { kind: 'image', extensions: ['heic'] },
   'image/heif': { kind: 'image', extensions: ['heif'] },
   'image/avif': { kind: 'image', extensions: ['avif'] },
-  'image/bmp': { kind: 'image', extensions: ['bmp'] },
   'video/mp4': { kind: 'video', extensions: ['mp4', 'm4v'] },
   'video/quicktime': { kind: 'video', extensions: ['mov'] },
   'video/webm': { kind: 'video', extensions: ['webm'] },
@@ -56,8 +55,7 @@ export const matchesSignature = (kind: MediaKind, bytes: Uint8Array) => {
     return startsWith(bytes, [0xff, 0xd8, 0xff])
       || startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
       || ['GIF87a', 'GIF89a'].includes(ascii(bytes, 0, 6))
-      || (ascii(bytes, 0, 4) === 'RIFF' && ascii(bytes, 8, 4) === 'WEBP')
-      || ascii(bytes, 0, 2) === 'BM';
+      || (ascii(bytes, 0, 4) === 'RIFF' && ascii(bytes, 8, 4) === 'WEBP');
   }
   return ['moov', 'mdat', 'wide', 'free', 'skip'].includes(ascii(bytes, 4, 4))
     || startsWith(bytes, [0x1a, 0x45, 0xdf, 0xa3])
