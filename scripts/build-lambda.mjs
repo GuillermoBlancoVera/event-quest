@@ -7,4 +7,4 @@ if (!entryPoint || !outfile) throw new Error('Usage: build-lambda.mjs <entry-poi
 const require = createRequire(resolve(process.cwd(), 'package.json'));
 const { build } = require('esbuild');
 
-await build({ entryPoints: [entryPoint], bundle: true, platform: 'node', format: 'cjs', target: 'node22', outfile });
+await build({ entryPoints: [entryPoint], bundle: true, platform: 'node', format: 'cjs', target: 'node24', outfile });
