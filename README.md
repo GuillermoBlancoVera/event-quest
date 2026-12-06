@@ -22,9 +22,9 @@ GitHub Pages (React/Vite) ──► API Gateway (HTTP, throttled) ──► one 
 | Area | How it works |
 | --- | --- |
 | Sessions | `POST /login` returns an HMAC-signed token (player 30 days, admin 12 hours). Every other route verifies it and takes the caller's identity from it; a `userId` in a request body is never trusted. |
-| Passwords | Stored as salted scrypt hashes. Accounts created before hashing are upgraded on their next login. Ten wrong attempts lock an account for five minutes. |
+| Passwords | Stored as salted scrypt hashes. Accounts created before hashing are upgraded on their next login. Ten wrong attempts lock an account for five minutes. Administrator passwords need at least 12 characters. |
 | Gallery | Readable and writable only with a session: a player account, or a guest session obtained by exchanging the shared wedding code (`POST /event-session`). Changing the code in the admin panel signs every guest out. |
-| Uploads | The API returns a one-time S3 form (presigned POST) that pins the content type and caps the size (40 MB photos, 500 MB videos by default). On completion the first bytes are checked against real photo/video formats; anything else is deleted. |
+| Uploads | The API returns a one-time S3 form (presigned POST) that pins the content type and caps the size (40 MB photos, 500 MB videos by default). On completion the first bytes are checked against real photo/video formats; anything else is deleted. A session can have at most 100 unfinished uploads. |
 | Deleting | Removing a memory deletes its files from S3 and its record. Versioning keeps them recoverable for 7 days, then they are gone. Abandoned uploads expire after 2 days. |
 | QR codes | A player's QR and a protected challenge's QR carry a signature derived from the session secret, so ids taken from the ranking or guessed cannot be used. "Por la cara" ids are random. |
 | Admin | `/admin/*` requires an admin session, and the role is re-read from the database on every call. All changes are written to the audit table with the caller and source IP. |
@@ -69,6 +69,7 @@ Until the setup has been done the workflow skips the backend and only publishes 
 ### Day to day
 
 - Merge to `develop`. Infrastructure, Lambdas and web are deployed together.
+- The Lambdas are built and zipped before the workflow receives its AWS credentials (`scripts/deploy-lambdas.sh --package`), and every action is pinned to a commit. Dependabot proposes the updates.
 - The deploy role has administrator rights because Terraform manages IAM; its trust policy restricts it to this repository's `develop` branch. Protect that branch if more people get write access.
 - To run Terraform from a laptop: `terraform init -backend-config="bucket=<TF_STATE_BUCKET>"` in `infra/terraform`, then `plan` or `apply` with `-var='lambda_artifact_bucket=<TF_STATE_BUCKET>'`. Terraform manages each function's configuration and permissions but not its code, so applying never rolls code back.
 

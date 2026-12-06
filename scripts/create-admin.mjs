@@ -25,8 +25,8 @@ const table = process.env.USERS_TABLE ?? 'event-quest-production-users';
 const prompt = createInterface({ input: process.stdin, output: process.stdout });
 const password = (await prompt.question(`Password for "${name}" (it will be visible while you type): `)).trim();
 prompt.close();
-if (password.length < 8) {
-  console.error('Use at least 8 characters for an administrator.');
+if (password.length < 12) {
+  console.error('Use at least 12 characters for an administrator.');
   process.exit(1);
 }
 

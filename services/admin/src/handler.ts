@@ -10,6 +10,7 @@ import { affiliationKey, api, auditItem, challengeKey, db, findUserByName, getSe
 const s3 = new S3Client({});
 const invalid = (message: string) => new HttpError(400, 'VALIDATION_ERROR', message);
 const notFound = (message: string) => new HttpError(404, 'NOT_FOUND', message);
+const adminPasswordMinLength = 12;
 const idPattern = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const optionalId = (value: unknown, label: string) => {
   if (value === undefined || value === null || value === '') return undefined;
@@ -63,6 +64,10 @@ const players = async (context: Context) => {
   if (password && (password.length < 4 || password.length > 200)) throw invalid('La contraseña debe tener al menos 4 caracteres.');
   if (input.role !== undefined && input.role !== 'admin' && input.role !== 'player') throw invalid('El rol no es válido.');
   if (input.gender !== undefined && input.gender !== null && input.gender !== 'male' && input.gender !== 'female') throw invalid('El género no es válido.');
+  const role = input.role ?? existing?.role ?? 'player';
+  // An administrator can change everything, so their password has to resist guessing far better than a player's.
+  if (role === 'admin' && password && password.length < adminPasswordMinLength) throw invalid(`La contraseña de una cuenta de administración debe tener al menos ${adminPasswordMinLength} caracteres.`);
+  if (role === 'admin' && existing && existing.role !== 'admin' && !password) throw invalid(`Para convertir a alguien en administrador, ponle una contraseña nueva de al menos ${adminPasswordMinLength} caracteres.`);
   if (existing?.userId === context.session.sub && input.role === 'player') throw invalid('No puedes quitarte a ti mismo el rol de administración.');
   const sameName = await findUserByName(name);
   if (sameName && sameName.userId !== existing?.userId) throw new HttpError(409, 'NAME_TAKEN', 'Ese nombre ya está registrado.');
@@ -75,7 +80,7 @@ const players = async (context: Context) => {
     ...base,
     userId: existing?.userId ?? base.PK.slice('USER#'.length),
     name,
-    role: input.role ?? base.role ?? 'player',
+    role,
     gender: input.gender === null ? undefined : input.gender ?? base.gender,
     team: text(input.team, 80)?.toLocaleLowerCase() ?? base.team,
     group: text(input.group, 80)?.toLocaleLowerCase() ?? base.group,
@@ -281,5 +286,7 @@ export const handler: APIGatewayProxyHandlerV2 = api(async event => {
   const [, resource, rawId] = event.requestContext.http.path.replace(/^.*\/admin(?=\/|$)/, '').split('/');
   const run = resources[resource ?? ''];
   if (!run) throw notFound('Ruta de administración no encontrada.');
-  return run({ event, session, method: event.requestContext.http.method, id: rawId ? decodeURIComponent(rawId) : undefined });
+  let id: string | undefined;
+  try { id = rawId ? decodeURIComponent(rawId) : undefined; } catch { throw invalid('El identificador no es válido.'); }
+  return run({ event, session, method: event.requestContext.http.method, id });
 });

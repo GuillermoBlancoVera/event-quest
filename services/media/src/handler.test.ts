@@ -43,6 +43,7 @@ describe('POST /media/uploads', () => {
   const create = async (input: object) => call(handler, { method: 'POST', path: '/media/uploads', token: await guest(), body: { fileName: 'foto.jpg', contentType: 'image/jpeg', size: 1000, ...input } });
 
   it('returns a one-time form whose policy caps the size and pins the type', async () => {
+    db.on(QueryCommand).resolves({ Count: 0 });
     const { status, body: upload } = await create({});
     expect(status).toBe(201);
     const policy = JSON.parse(Buffer.from(upload.upload.fields.Policy, 'base64').toString());
@@ -51,6 +52,15 @@ describe('POST /media/uploads', () => {
     expect(policy.conditions).toContainEqual({ key: expect.stringMatching(/^media\/\d{4}-\d{2}-\d{2}\/[0-9a-f-]{36}\.jpg$/) });
     expect(upload.upload.fields.tagging).toContain('pending');
     expect(db.commandCalls(PutCommand)[0].args[0].input.Item).toMatchObject({ status: 'PENDING', authorId: 'guest:a', authorName: 'anónimo', expiresAt: expect.any(Number) });
+  });
+
+  it('refuses a session that already has too many unfinished uploads', async () => {
+    db.on(QueryCommand).resolves({ Count: 100 });
+    const { status, body } = await create({});
+    expect(status).toBe(429);
+    expect(body.code).toBe('TOO_MANY_UPLOADS');
+    expect(db.commandCalls(QueryCommand)[0].args[0].input.ExpressionAttributeValues).toMatchObject({ ':author': 'guest:a', ':pending': 'PENDING' });
+    expect(db.commandCalls(PutCommand)).toHaveLength(0);
   });
 
   it('refuses unsupported formats, oversized files and missing sizes', async () => {

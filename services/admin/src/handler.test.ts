@@ -57,6 +57,18 @@ describe('players', () => {
     expect(Object.keys(body[0])).not.toEqual(expect.arrayContaining(['passwordHash', 'password', 'failedLogins', 'PK']));
   });
 
+  it('demands a long password for administrators and rejects a malformed id', async () => {
+    const stored = { PK: 'USER#u1', SK: 'PROFILE', entity: 'USER', userId: 'u1', name: 'sara', team: 't', group: 'g', challengeAttempts: [], updatedAt: '2027-01-01' };
+    db.on(GetCommand, { TableName: 'users', Key: { PK: 'USER#u1', SK: 'PROFILE' } }).resolves({ Item: stored });
+    const token = await asAdmin();
+    expect((await call(handler, { method: 'POST', path: '/admin/players', token, body: { name: 'nuria', role: 'admin', password: 'girasol' } })).status).toBe(400);
+    expect((await call(handler, { method: 'PUT', path: '/admin/players/u1', token, body: { name: 'sara', role: 'admin' } })).status).toBe(400);
+    expect((await call(handler, { method: 'PUT', path: '/admin/players/a1', token, body: { name: 'admin', password: 'amapola' } })).status).toBe(400);
+    expect(db.commandCalls(PutCommand)).toHaveLength(0);
+    expect((await call(handler, { method: 'PUT', path: '/admin/players/u1', token, body: { name: 'sara', role: 'admin', password: 'girasoles-y-amapolas' } })).status).toBe(200);
+    expect((await call(handler, { method: 'DELETE', path: '/admin/players/%E0%A4%A', token })).status).toBe(400);
+  });
+
   it('keeps progress on edit, closes old sessions on a password change, and protects the own account', async () => {
     const stored = { PK: 'USER#u1', SK: 'PROFILE', entity: 'USER', userId: 'u1', name: 'sara', team: 't', group: 'g', challengeAttempts: [{ challengeId: 1, correct: true, awardedPoints: 50, answeredAt: 'x' }], updatedAt: '2027-01-01' };
     db.on(GetCommand, { TableName: 'users', Key: { PK: 'USER#u1', SK: 'PROFILE' } }).resolves({ Item: stored });

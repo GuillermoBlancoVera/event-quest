@@ -13,6 +13,8 @@ const eventKey = 'EVENT#WEDDING';
 const pageSize = 10;
 const uploadExpirySeconds = 15 * 60;
 const pendingTtlSeconds = 2 * 24 * 60 * 60;
+/** Uploads one session may have started without publishing. Enough for a big batch, too few to fill the bucket. */
+const maxPendingUploads = 100;
 const bucket = () => {
   if (!process.env.MEDIA_BUCKET) throw new Error('MEDIA_BUCKET is not configured.');
   return process.env.MEDIA_BUCKET;
@@ -37,6 +39,20 @@ const requireGallerySession = async (event: APIGatewayProxyEventV2) => {
 const findMedia = async (mediaId: string) => {
   const items = await queryAll<MediaItem>({ TableName: tables.media(), IndexName: 'mediaId-index', KeyConditionExpression: 'mediaId = :mediaId', ExpressionAttributeValues: { ':mediaId': mediaId } });
   return items[0];
+};
+
+const countPendingUploads = async (authorId: string) => {
+  let count = 0;
+  let ExclusiveStartKey: Record<string, unknown> | undefined;
+  do {
+    const page = await db.send(new QueryCommand({
+      TableName: tables.media(), KeyConditionExpression: 'PK = :pk', FilterExpression: 'authorId = :author AND #status = :pending', Select: 'COUNT',
+      ExpressionAttributeNames: { '#status': 'status' }, ExpressionAttributeValues: { ':pk': eventKey, ':author': authorId, ':pending': 'PENDING' }, ExclusiveStartKey,
+    }));
+    count += page.Count ?? 0;
+    ExclusiveStartKey = page.LastEvaluatedKey;
+  } while (ExclusiveStartKey);
+  return count;
 };
 
 const objectKeys = (item: MediaItem) => [item.key, item.displayKey, item.thumbnailKey].filter((key): key is string => Boolean(key));
@@ -113,6 +129,7 @@ const createUpload = async (event: APIGatewayProxyEventV2, session: Session) => 
   const wantsPreview = (size: unknown) => Number.isInteger(size) && (size as number) > 0 && (size as number) <= previewMaxBytes;
 
   const author = session.role === 'guest' ? undefined : await requireUser(session);
+  if (await countPendingUploads(session.sub) >= maxPendingUploads) throw new HttpError(429, 'TOO_MANY_UPLOADS', 'Tienes demasiadas subidas a medias. Espera a que terminen o cancélalas antes de añadir más.');
   const now = new Date().toISOString();
   const mediaId = randomUUID();
   const item: MediaItem = {
