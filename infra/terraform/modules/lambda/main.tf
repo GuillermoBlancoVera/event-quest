@@ -43,7 +43,7 @@ resource "aws_lambda_function" "this" {
   function_name = var.name
   role          = aws_iam_role.this.arn
   handler       = "index.handler"
-  runtime       = "nodejs22.x"
+  runtime       = "nodejs24.x"
   s3_bucket     = var.artifact_bucket
   s3_key        = var.artifact_key
   timeout       = 10
