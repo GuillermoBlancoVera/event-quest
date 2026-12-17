@@ -1,5 +1,4 @@
 variable "prefix" { type = string }
-variable "function_names" { type = list(string) }
 variable "api_id" { type = string }
 variable "alert_email" {
   type    = string
@@ -20,38 +19,23 @@ resource "aws_sns_topic_subscription" "email" {
   endpoint  = var.alert_email
 }
 
-# One alarm for all functions: any unhandled error in any Lambda within five minutes.
+# One alarm on the region's Lambda error total (the metric without dimensions): any unhandled
+# error in any Lambda within five minutes. CloudWatch bills an alarm per metric it reads, so
+# summing one metric per function cost as much as ten alarms. The total also counts the other
+# Lambdas in this account and region.
 resource "aws_cloudwatch_metric_alarm" "lambda_errors" {
   alarm_name          = "${var.prefix}-lambda-errors"
-  alarm_description   = "At least one Lambda invocation failed with an unhandled error."
+  alarm_description   = "At least one Lambda invocation in this region failed with an unhandled error."
+  namespace           = "AWS/Lambda"
+  metric_name         = "Errors"
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
   comparison_operator = "GreaterThanThreshold"
   threshold           = 0
-  evaluation_periods  = 1
   treat_missing_data  = "notBreaching"
   alarm_actions       = [aws_sns_topic.alerts.arn]
-
-  metric_query {
-    id          = "total"
-    expression  = "SUM(METRICS())"
-    label       = "Lambda errors"
-    return_data = true
-  }
-
-  dynamic "metric_query" {
-    for_each = { for index, name in var.function_names : "m${index}" => name }
-    content {
-      id = metric_query.key
-      metric {
-        namespace   = "AWS/Lambda"
-        metric_name = "Errors"
-        period      = 300
-        stat        = "Sum"
-        dimensions  = { FunctionName = metric_query.value }
-      }
-    }
-  }
-
-  tags = var.tags
+  tags                = var.tags
 }
 
 resource "aws_cloudwatch_metric_alarm" "api_server_errors" {
